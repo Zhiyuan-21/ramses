@@ -40,6 +40,10 @@ subroutine init_hydro
      allocate(pstarnew(1:ncell))
      pstarold=0.0d0; pstarnew=0.0d0
   endif
+  if(photo_model>0)then
+     allocate(qstarnew(1:ncell))
+     qstarnew=0.0d0
+  endif
   if(pressure_fix)then
      allocate(divu(1:ncell))
      allocate(enew(1:ncell))

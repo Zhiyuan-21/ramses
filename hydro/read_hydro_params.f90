@@ -37,7 +37,8 @@ subroutine read_hydro_params(nml_ok)
   ! Feedback parameters
   namelist/feedback_params/eta_sn,eta_ssn,yield,rbubble,f_ek,ndebris &
        & ,f_w,f_esn,mass_gmc,kappa_IR,delayed_cooling,momentum_feedback &
-       & ,ir_feedback,ir_eff,t_diss,t_sne,mass_star_max,mass_sne_min,t_photo,sn_block_deposit
+       & ,ir_feedback,ir_eff,t_diss,t_sne,mass_star_max,mass_sne_min,t_photo,sn_block_deposit &
+       & ,photo_model,q_photo,tq_photo,beta_photo,temp_photo,eps_photo,clump_photo
 
   ! Cooling / basic chemistry parameters
   namelist/cooling_params/cooling,metal,isothermal,haardt_madau,J21 &
@@ -135,6 +136,21 @@ subroutine read_hydro_params(nml_ok)
      ! t_star=0.1635449d0*(n_star/0.1d0)**(-0.5d0)/eps_star
      star=.true.
      pic=.true.
+  endif
+
+  !--------------------------------------------------
+  ! Check the photoionization heating model (patch/mom2)
+  !--------------------------------------------------
+  if(photo_model<0.or.photo_model>1)then
+     if(myid==1)write(*,*)'Error: photo_model should be 0 or 1'
+     nml_ok=.false.
+  endif
+  if(photo_model==1)then
+     if(q_photo<0.or.tq_photo<=0.or.temp_photo<=0.or.eps_photo<0.or.clump_photo<=0)then
+        if(myid==1)write(*,*)'Error: photo_model=1 needs q_photo>=0, eps_photo>=0, tq_photo>0, temp_photo>0, clump_photo>0'
+        nml_ok=.false.
+     endif
+     if(t_photo>0.and.myid==1)write(*,*)'Warning: t_photo is ignored with photo_model=1'
   endif
 
   !--------------------------------------------------

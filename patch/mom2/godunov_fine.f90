@@ -68,6 +68,11 @@ subroutine set_unew(ilevel)
            pstarnew(active(ilevel)%igrid(i)+iskip) = 0
         end do
      endif
+     if(photo_model>0)then
+        do i=1,active(ilevel)%ngrid
+           qstarnew(active(ilevel)%igrid(i)+iskip) = 0
+        end do
+     endif
      if(pressure_fix)then
         do i=1,active(ilevel)%ngrid
            divu(active(ilevel)%igrid(i)+iskip) = 0
@@ -108,6 +113,15 @@ subroutine set_unew(ilevel)
            pstarnew(reception(icpu,ilevel)%pcomm%igrid(i)+iskip) = 0
 #else
            pstarnew(reception(icpu,ilevel)%igrid(i)+iskip) = 0
+#endif
+        end do
+     endif
+     if(photo_model>0)then
+        do i=1,reception(icpu,ilevel)%ngrid
+#ifdef LIGHT_MPI_COMM
+           qstarnew(reception(icpu,ilevel)%pcomm%igrid(i)+iskip) = 0
+#else
+           qstarnew(reception(icpu,ilevel)%igrid(i)+iskip) = 0
 #endif
         end do
      endif
@@ -222,6 +236,9 @@ subroutine set_uold(ilevel)
         end do
      end if
   end do
+
+  ! Photoionization heating by the young stars (Stromgren model), applied to the updated state
+  if(photo_model>0)call photo_heating(ilevel)
 
 111 format('   Entering set_uold for level ',i2)
 

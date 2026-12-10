@@ -186,6 +186,13 @@ module amr_parameters
   integer::momentum_feedback=0       ! Use supernovae momentum feedback if cooling radius not resolved
   real(dp)::t_photo=0                ! patch/mom2: photoionization heating as a rate, rho*(22 km/s)^2 per t_photo (yr) per star particle younger than 20 Myr; 0 = per fine step
   logical::sn_block_deposit=.false.  ! patch/mom2: spread the SN momentum over all 8 CIC cells instead of one random CIC cell
+  integer::photo_model=0             ! patch/mom2: photoionization heating; 0 = rho*(22 km/s)^2 per young star particle (see t_photo), 1 = Stromgren model (photon budget from the stellar mass, ionized fraction from recombinations)
+  real(dp)::q_photo=5.85d46          ! photo_model=1: ionizing photons per second per solar mass of stars younger than tq_photo
+  real(dp)::tq_photo=3.0d0           ! photo_model=1: age in Myr up to which the photon rate is q_photo
+  real(dp)::beta_photo=4.0d0         ! photo_model=1: the photon rate declines as (age/tq_photo)**(-beta_photo) afterwards
+  real(dp)::temp_photo=2.0d4            ! photo_model=1: temperature of the photoionized gas in K
+  real(dp)::eps_photo=3.0d0          ! photo_model=1: heat deposited per ionizing photon in eV
+  real(dp)::clump_photo=1.0d0        ! photo_model=1: clumping factor multiplying the recombination rate of the cell
   integer::strict_equilibrium=0      ! Hydro scheme to preserve exactly hydrostatic equilibrium
 
   ! PIC dust parameters

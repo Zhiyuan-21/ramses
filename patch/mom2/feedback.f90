@@ -206,6 +206,8 @@ subroutine feedbk(ind_grid,ind_part,ind_grid_part,ng,np,ilevel)
   logical ,dimension(1:nvector,1:twotondim),save::leaf
   integer::k,n,kpick,igrid8
   real(dp)::t_photo_code,pdep
+  real(dp)::t2sec,age_sec,qrate,nphot,wsum
+  real(dp),dimension(1:twotondim)::wcic
   real(dp),dimension(1:nvector,1:ndim),save::dd,dg
   integer ,dimension(1:nvector,1:ndim),save::ig,igg,icg
 
@@ -289,6 +291,13 @@ subroutine feedbk(ind_grid,ind_part,ind_grid_part,ng,np,ilevel)
      t_photo_code=t_photo*(365.*24.*3600.)/(scale_t/aexp**2)
   else
      t_photo_code=t_photo*(365.*24.*3600.)/scale_t
+  endif
+
+  ! Seconds per unit of the time variable used for the stellar ages and for dteff
+  if(use_proper_time)then
+     t2sec=scale_t/aexp**2
+  else
+     t2sec=scale_t
   endif
 
   ! Fraction of the SN energy into non-thermal component
@@ -555,11 +564,55 @@ subroutine feedbk(ind_grid,ind_part,ind_grid_part,ng,np,ilevel)
      ! Photo-ionization thermal feedback
      ! t_photo=0 (default): rho*cs_H2_2 per young particle at every fine step of its level, so the heating rate
      ! scales as 1/dt and depends on resolution. t_photo>0: injected as a rate, rho*cs_H2_2 per t_photo.
-     do j=1,np
-        pressure=max(uold(indp(j),1),smallr)*cs_H2_2
-        if(t_photo>0d0)pressure=pressure*dteff(j)/t_photo_code
-        ethermal(j)=ethermal(j)+pressure
-     end do
+     ! photo_model=1 (Stromgren model): the heating depends on the stellar mass and on the gas density, not on
+     ! the number of particles or on the time step. Here each young particle only adds the ionizing photons it
+     ! emits during this step to its cells (array qstarnew); the gas is heated in photo_heating, once all the
+     ! particles of all the MPI domains have contributed. The photon rate is q_photo per second per solar mass
+     ! of initial stellar mass up to an age tq_photo, and declines as (age/tq_photo)**(-beta_photo) afterwards.
+     if(photo_model==1)then
+        do j=1,np
+           birth_time=tp(ind_part(j))
+           mpart_ini=mp(ind_part(j))
+           if(birth_time.lt.(current_time-t0))then
+              ! Same guess of the initial star particle mass as for the supernovae
+              mpart_ini=mpart_ini/(1.0-eta_sn*(current_time-t0-birth_time)/(t_sn_cont-t0))
+           endif
+           age_sec=max(current_time-birth_time,0d0)*t2sec
+           qrate=q_photo*mpart_ini*scale_d*scale_l**3/M_sun
+           if(age_sec>tq_photo*Myr2sec)qrate=qrate*(age_sec/(tq_photo*Myr2sec))**(-beta_photo)
+           ! Photons emitted during the step of this level (the step that photo_heating divides by)
+           nphot=qrate*dtnew(ilevel)*scale_t
+           ! Share the photons among the leaf CIC cells with the CIC weights (deterministic, unlike the random
+           ! cell used for the supernovae: a random cell would ionize each of the 8 cells in turn)
+           wsum=0d0
+           if(momentum_feedback>0.and.nleaf(j)>0)then
+              wcic(1)=dg(j,1)*dg(j,2)*dg(j,3)
+              wcic(2)=dd(j,1)*dg(j,2)*dg(j,3)
+              wcic(3)=dg(j,1)*dd(j,2)*dg(j,3)
+              wcic(4)=dd(j,1)*dd(j,2)*dg(j,3)
+              wcic(5)=dg(j,1)*dg(j,2)*dd(j,3)
+              wcic(6)=dd(j,1)*dg(j,2)*dd(j,3)
+              wcic(7)=dg(j,1)*dd(j,2)*dd(j,3)
+              wcic(8)=dd(j,1)*dd(j,2)*dd(j,3)
+              do k=1,twotondim
+                 if(leaf(j,k))wsum=wsum+wcic(k)
+              end do
+           endif
+           if(wsum>0d0)then
+              do k=1,twotondim
+                 if(leaf(j,k))qstarnew(cic_cell(j,k))=qstarnew(cic_cell(j,k))+nphot*wcic(k)/wsum
+              end do
+           else
+              qstarnew(indp(j))=qstarnew(indp(j))+nphot
+           endif
+        end do
+     else
+        do j=1,np
+           pressure=max(uold(indp(j),1),smallr)*cs_H2_2
+           if(t_photo>0d0)pressure=pressure*dteff(j)/t_photo_code
+           ethermal(j)=ethermal(j)+pressure
+        end do
+     endif
 
      ! Use stellar momentum feedback
      if(momentum_feedback>0)then
@@ -642,6 +695,95 @@ subroutine feedbk(ind_grid,ind_part,ind_grid_part,ng,np,ilevel)
   endif
 
 end subroutine feedbk
+!################################################################
+!################################################################
+!################################################################
+!################################################################
+subroutine photo_heating(ilevel)
+  use amr_commons
+  use hydro_commons
+  use constants, only: eV2erg
+  implicit none
+  integer::ilevel
+  !-----------------------------------------------------------------------
+  ! Photoionization heating by young stars, photo_model=1 (called at the
+  ! end of set_uold). qstarnew holds the number of ionizing photons emitted
+  ! into each cell during the step that was just completed (see feedbk).
+  ! In each leaf cell:
+  ! - the photons keep ionized the fraction of the cell mass
+  !     f_ion = min(1, Q / (clump_photo * alpha_B * nH**2 * V)),
+  !   Q = photons per second, i.e. the Stromgren volume in units of the
+  !   cell volume (case B recombination coefficient at temp_photo, n_e = nH);
+  ! - the thermal energy of the cell is raised to that of a fraction f_ion
+  !   of its mass at temperature temp_photo (mu = 0.6); nothing is done if
+  !   the cell is already hotter;
+  ! - the energy added in one step cannot exceed eps_photo per photon.
+  ! The result depends on the stellar mass in the cell, not on the number
+  ! of star particles, and not on the time step (apart from the latter
+  ! limit, which is a rate).
+  !-----------------------------------------------------------------------
+  integer::i,ind,iskip,ind_cell,nx_loc,idim
+  real(dp)::scale_nH,scale_T2,scale_l,scale_d,scale_t,scale_v
+  real(dp)::scale,dx_loc,vol_cgs,dt_sec,alphaB,e_ion,e_phot
+  real(dp)::d,nH,e_kin,e_th,f_ion,e_tar
+#if NENER>0
+  integer::irad
+#endif
+
+  if(numbtot(1,ilevel)==0)return
+
+  ! Add the photons deposited in the cells of the virtual boundaries
+  call make_virtual_reverse_dp(qstarnew(1),ilevel)
+
+  ! Conversion factor from user units to cgs units
+  call units(scale_l,scale_t,scale_d,scale_v,scale_nH,scale_T2)
+
+  nx_loc=icoarse_max-icoarse_min+1
+  scale=boxlen/dble(nx_loc)
+  dx_loc=0.5d0**ilevel*scale
+  vol_cgs=(dx_loc*scale_l)**ndim
+  dt_sec=dtnew(ilevel)*scale_t
+  if(dt_sec<=0d0)return
+
+  ! Case B recombination coefficient [cm3/s] at temp_photo (2.58d-13 at 1d4 K)
+  alphaB=2.58d-13*(temp_photo/1d4)**(-0.82d0)
+  ! Specific thermal energy of the photoionized gas, in code units
+  e_ion=temp_photo/0.6d0/scale_T2/(gamma-1.0d0)
+  ! Heat per photon and per unit volume, in code units
+  e_phot=eps_photo*eV2erg/vol_cgs/(scale_d*scale_v**2)
+
+  do ind=1,twotondim
+     iskip=ncoarse+(ind-1)*ngridmax
+     do i=1,active(ilevel)%ngrid
+        ind_cell=active(ilevel)%igrid(i)+iskip
+        if(qstarnew(ind_cell)>0d0.and.son(ind_cell)==0)then
+           d=max(uold(ind_cell,1),smallr)
+           nH=d*scale_nH
+           e_kin=0d0
+           do idim=1,ndim
+              e_kin=e_kin+0.5d0*uold(ind_cell,idim+1)**2/d
+           end do
+#if NENER>0
+           do irad=1,nener
+              e_kin=e_kin+uold(ind_cell,nhydro+irad)
+           end do
+#endif
+#ifdef SOLVERmhd
+           do idim=1,ndim
+              e_kin=e_kin+0.125d0*(uold(ind_cell,idim+neul)+uold(ind_cell,idim+nvar))**2
+           end do
+#endif
+           e_th=uold(ind_cell,neul)-e_kin
+           f_ion=min(1d0,qstarnew(ind_cell)/dt_sec/(clump_photo*alphaB*nH**2*vol_cgs))
+           e_tar=f_ion*d*e_ion
+           if(e_th<e_tar)then
+              uold(ind_cell,neul)=uold(ind_cell,neul)+min(e_tar-e_th,qstarnew(ind_cell)*e_phot)
+           endif
+        endif
+     end do
+  end do
+
+end subroutine photo_heating
 #endif
 !################################################################
 !################################################################
