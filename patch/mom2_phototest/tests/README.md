@@ -28,3 +28,27 @@ The time step is forced by closely spaced outputs (`exact_output_time=.true.`), 
 Pitfalls met while writing the tests: `nsubcycle` is indexed from levelmin; without `poisson` the particle
 `levelp` is never updated (the photon count therefore uses `dtnew(ilevel)`, not `dtnew(levelp)`); the stellar age
 is evaluated after the time update, i.e. at the end of the step.
+
+## Early momentum feedback (`eta_early`)
+
+`./run_mom.sh` (set `BASE=` to a test build of the previous commit for M6), then `python check_mom.py` and
+`python check_mom_amr.py` (the latter needs yt). One 7074 Msun star at a cell vertex in nH = 100 gas at 100 K, no
+heating (`photo_model=1`, `q_photo=0`), 50 yr steps. The delivered momentum is the sum over cells of
+(|px|+|py|+|pz|) x volume, valid while the gas has not reacted (times far below the sound crossing time of a cell).
+The momentum deposited during one step is applied to the gas during the next step of that level.
+
+| test | what | expected |
+|---|---|---|
+| M1 | block deposit (`sn_block_deposit`); one-cell deposit | block: eta x L/c x m x t; one cell: 2/3 of it (see below) |
+| M2 | same stellar mass as 8 particles | identical to M1 |
+| M3 | time step 25 and 100 yr | same rate |
+| M4 | 6 Myr old star; `eta_early=3`; non-default `lm_early`, `t_early`, `beta_early` | age law and linearity |
+| M5 | 40 random stars of random ages, Stromgren heating on, 1 and 2 MPI ranks | identical |
+| M6 | `eta_early=0` against the previous commit, `photo_model` 0 and 1 | output files bit-identical |
+| M7 | AMR, two fine sub-steps per coarse step, one star on each level, 1 and 2 ranks | each star delivers its rate; identical |
+
+Properties of the existing momentum deposit that the tests exposed (they apply to the supernova momentum too):
+the one-cell deposit delivers only 1/2 to 2/3 of the nominal momentum (the HLLC star pressure at a face with the
+stellar pressure on one side only is the mean of the two sides, plus an advection term when the push exceeds the
+thermal pressure), whereas the 2x2x2 block delivers all of it; and a star whose block or its neighbours straddle a
+refinement boundary delivered 0.89 to 1.10 of the nominal value in an earlier version of M7.

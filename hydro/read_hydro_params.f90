@@ -38,7 +38,8 @@ subroutine read_hydro_params(nml_ok)
   namelist/feedback_params/eta_sn,eta_ssn,yield,rbubble,f_ek,ndebris &
        & ,f_w,f_esn,mass_gmc,kappa_IR,delayed_cooling,momentum_feedback &
        & ,ir_feedback,ir_eff,t_diss,t_sne,mass_star_max,mass_sne_min,t_photo,sn_block_deposit &
-       & ,photo_model,q_photo,tq_photo,beta_photo,temp_photo,eps_photo,clump_photo
+       & ,photo_model,q_photo,tq_photo,beta_photo,temp_photo,eps_photo,clump_photo &
+       & ,eta_early,lm_early,t_early,beta_early
 
   ! Cooling / basic chemistry parameters
   namelist/cooling_params/cooling,metal,isothermal,haardt_madau,J21 &
@@ -151,6 +152,20 @@ subroutine read_hydro_params(nml_ok)
         nml_ok=.false.
      endif
      if(t_photo>0.and.myid==1)write(*,*)'Warning: t_photo is ignored with photo_model=1'
+  endif
+  if(eta_early<0)then
+     if(myid==1)write(*,*)'Error: eta_early should be >= 0'
+     nml_ok=.false.
+  endif
+  if(eta_early>0)then
+     if(momentum_feedback==0)then
+        if(myid==1)write(*,*)'Error: eta_early>0 needs momentum_feedback>0'
+        nml_ok=.false.
+     endif
+     if(lm_early<0.or.t_early<=0.or.beta_early<0)then
+        if(myid==1)write(*,*)'Error: eta_early>0 needs lm_early>=0, t_early>0, beta_early>=0'
+        nml_ok=.false.
+     endif
   endif
 
   !--------------------------------------------------

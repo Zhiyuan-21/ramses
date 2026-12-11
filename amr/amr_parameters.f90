@@ -193,6 +193,10 @@ module amr_parameters
   real(dp)::temp_photo=2.0d4            ! photo_model=1: temperature of the photoionized gas in K
   real(dp)::eps_photo=3.0d0          ! photo_model=1: heat deposited per ionizing photon in eV
   real(dp)::clump_photo=1.0d0        ! photo_model=1: clumping factor multiplying the recombination rate of the cell
+  real(dp)::eta_early=0.0d0          ! patch/mom2: early (pre-supernova) momentum feedback of star particles younger than 20 Myr, in units of L/c: momentum rate = eta_early*(L/M)/c per unit initial stellar mass, standing in for radiation pressure, winds and unresolved HII regions; 0 = off; needs momentum_feedback>0
+  real(dp)::lm_early=1.5d3           ! eta_early>0: bolometric light-to-mass ratio in Lsun/Msun of stars younger than t_early (BPASS v2.3 binaries, Z=0.002)
+  real(dp)::t_early=3.0d0            ! eta_early>0: age in Myr up to which the light-to-mass ratio is lm_early
+  real(dp)::beta_early=1.55d0        ! eta_early>0: the light-to-mass ratio declines as (age/t_early)**(-beta_early) afterwards
   integer::strict_equilibrium=0      ! Hydro scheme to preserve exactly hydrostatic equilibrium
 
   ! PIC dust parameters

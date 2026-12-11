@@ -6,7 +6,7 @@ Units: length pc, time Myr, density such that code density = nH [H/cc].
 import sys, os, numpy as np
 mH=1.6605390e-24; kB=1.3806490e-16; X=0.76; Msun=1.9891e33; pc=3.0857e18; Myr=3.15576e13
 p=dict(case='t', lmin=3, dx=12.0, nH=100.0, T2=100.0, mstar=7074.0, nper=1, age=0.0, dtout_yr=50.0, nout=30,
-       layout='uniform', nrand=20, seed=1, photo_model=1, t_photo=0.0, cooling=0, extra='', vkick=0.0, offset=0.0, lmax=0, rref=0.25, zeroage=0)
+       layout='uniform', nrand=20, seed=1, photo_model=1, t_photo=0.0, cooling=0, extra='', vkick=0.0, offset=0.0, lmax=0, rref=0.25, zeroage=0, xa=0.0, xb=0.0)
 p['case']=sys.argv[1]
 for a in sys.argv[2:]:
     k,v=a.split('=',1)
@@ -24,6 +24,14 @@ if p['layout']=='uniform':
                 for q in range(p['nper']):
                     rows.append(((i+0.5+p['offset'])*p['dx']-box/2,(j+0.5+p['offset'])*p['dx']-box/2,(k+0.5+p['offset'])*p['dx']-box/2,
                                  p['mstar']/p['nper'],p['age']))
+elif p['layout']=='single':
+    # one star of mass mstar (as nper particles) at the cell vertex of the box centre (+offset in cell units)
+    for q in range(p['nper']):
+        rows.append((p['offset']*p['dx'],p['offset']*p['dx'],p['offset']*p['dx'],p['mstar']/p['nper'],p['age']))
+elif p['layout']=='pair':
+    # two stars, at (xa,xa,xa)*box and (xb,xb,xb)*box from the box centre (AMR test: one star per level)
+    for xs in (p['xa'],p['xb']):
+        rows.append((xs*box+p['offset']*p['dx'],xs*box+p['offset']*p['dx'],xs*box+p['offset']*p['dx'],p['mstar'],p['age']))
 else:
     rng=np.random.default_rng(p['seed'])
     for q in range(p['nrand']):

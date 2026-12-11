@@ -167,7 +167,7 @@ subroutine feedbk(ind_grid,ind_part,ind_grid_part,ng,np,ilevel)
   use pm_commons
   use hydro_commons
   use random
-  use constants, only: M_sun, Myr2sec, pc2cm
+  use constants, only: M_sun, Myr2sec, pc2cm, L_sun, c_cgs
   implicit none
   integer::ng,np,ilevel
   integer,dimension(1:nvector)::ind_grid
@@ -207,6 +207,7 @@ subroutine feedbk(ind_grid,ind_part,ind_grid_part,ng,np,ilevel)
   integer::k,n,kpick,igrid8
   real(dp)::t_photo_code,pdep
   real(dp)::t2sec,age_sec,qrate,nphot,wsum
+  real(dp)::prate
   real(dp),dimension(1:twotondim)::wcic
   real(dp),dimension(1:nvector,1:ndim),save::dd,dg
   integer ,dimension(1:nvector,1:ndim),save::ig,igg,icg
@@ -644,6 +645,36 @@ subroutine feedbk(ind_grid,ind_part,ind_grid_part,ng,np,ilevel)
               endif
            endif
         end do
+
+        ! Early (pre-supernova) momentum feedback, standing in for radiation pressure, stellar winds and the
+        ! expansion of unresolved HII regions. Every star particle younger than 20 Myr injects radial momentum at
+        ! the rate eta_early*(L/M)/c per unit initial stellar mass, where the bolometric light-to-mass ratio is
+        ! lm_early up to an age t_early and declines as (age/t_early)**(-beta_early) afterwards. The momentum of
+        ! this step goes through the same deposit as the supernova momentum (pstarnew, one cell or the 2x2x2
+        ! block), so the push depends on the stellar mass, not on the number of particles or on the time step.
+        if(eta_early>0d0)then
+           do j=1,np
+              birth_time=tp(ind_part(j))
+              mpart_ini=mp(ind_part(j))
+              if(birth_time.lt.(current_time-t0))then
+                 ! Same guess of the initial star particle mass as for the supernovae
+                 mpart_ini=mpart_ini/(1.0-eta_sn*(current_time-t0-birth_time)/(t_sn_cont-t0))
+              endif
+              age_sec=max(current_time-birth_time,0d0)*t2sec
+              ! Momentum rate in g cm s-2
+              prate=eta_early*lm_early*(L_sun/M_sun)/c_cgs*mpart_ini*scale_d*scale_l**3
+              if(age_sec>t_early*Myr2sec)prate=prate*(age_sec/(t_early*Myr2sec))**(-beta_early)
+              ! Momentum of the step of this level per unit volume, in code units
+              pdep=prate*dtnew(ilevel)*scale_t/(scale_v*scale_d*scale_l**3)/vol_loc(j)
+              if(sn_block_deposit.and.nleaf(j)==twotondim)then
+                 do k=1,twotondim
+                    pstarnew(cic_cell(j,k))=pstarnew(cic_cell(j,k))+0.25d0*pdep
+                 end do
+              else
+                 pstarnew(indp(j))=pstarnew(indp(j))+pdep
+              endif
+           end do
+        endif
 
      endif
 
