@@ -31,9 +31,9 @@ is evaluated after the time update, i.e. at the end of the step.
 
 ## Early momentum feedback (`eta_early`)
 
-`./run_mom.sh` (set `BASE=` to a test build of the previous commit for M6), then `python check_mom.py` and
+`./run_mom.sh` (set `BASE=` and `BASE2=` to test builds of commits ef37a890 and f16e2a17 for M6 and M9), then `python check_mom.py` and
 `python check_mom_amr.py` (the latter needs yt). One 7074 Msun star at a cell vertex in nH = 100 gas at 100 K, no
-heating (`photo_model=1`, `q_photo=0`), 50 yr steps. The delivered momentum is the sum over cells of
+heating (`photo_model=1`, `q_photo=0`), 50 yr steps, no column-density limit (`ncol_early=0`) except in M5, M8, M10. The delivered momentum is the sum over cells of
 (|px|+|py|+|pz|) x volume, valid while the gas has not reacted (times far below the sound crossing time of a cell).
 The momentum deposited during one step is applied to the gas during the next step of that level.
 
@@ -46,9 +46,22 @@ The momentum deposited during one step is applied to the gas during the next ste
 | M5 | 40 random stars of random ages, Stromgren heating on, 1 and 2 MPI ranks | identical |
 | M6 | `eta_early=0` against the previous commit, `photo_model` 0 and 1 | output files bit-identical |
 | M7 | AMR, two fine sub-steps per coarse step, one star on each level, 1 and 2 ranks | each star delivers its rate; identical |
+| M8 | column-density limit, N_H/`ncol_early` = 0.5, 3 and 3.7 (default `ncol_early`) | nominal x (1 - exp(-N_H/ncol_early)) |
+| M9 | `ncol_early=0` against commit f16e2a17 | output files bit-identical |
+| M10 | star in evacuated gas (nH = 1e-8), with and without the limit | with: nominal x N_H/ncol_early, one step per output; without: see below |
 
 Properties of the existing momentum deposit that the tests exposed (they apply to the supernova momentum too):
 the one-cell deposit delivers only 1/2 to 2/3 of the nominal momentum (the HLLC star pressure at a face with the
 stellar pressure on one side only is the mean of the two sides, plus an advection term when the push exceeds the
 thermal pressure), whereas the 2x2x2 block delivers all of it; and a star whose block or its neighbours straddle a
 refinement boundary delivered 0.89 to 1.10 of the nominal value in an earlier version of M7.
+
+Why the column-density limit (`ncol_early`) exists: without it a young star in an evacuated cell (a supernova
+cavity) keeps depositing its full momentum per unit volume. The velocity kick pstar/density, which enters the
+Courant condition, then diverges. A MAGE10 restart with `eta_early=1` stalled this way after 0.3 Myr: in a
+star-forming clump 12 kpc from the main galaxy, cells at nH = 1e-8 to 1e-12 next to young stars reached 5e12 K, and the time step fell from
+850 to 0.1 yr and kept falling as 1/(number of steps). In M10 without the limit the gas reaches 2e5 km/s in
+500 yr and the time step drops from 50 to 0.05 yr. With the limit a deposit cell takes up the fraction
+1 - exp(-N_H/ncol_early) of its share, so the kick stays finite when the density goes to zero. The default
+1e21 cm-2 is the column above which Ceverino et al. (2014) add their radiation pressure; FIRE-2 uses the same
+1 - exp(-tau) form with a dust opacity.

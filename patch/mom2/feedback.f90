@@ -207,7 +207,7 @@ subroutine feedbk(ind_grid,ind_part,ind_grid_part,ng,np,ilevel)
   integer::k,n,kpick,igrid8
   real(dp)::t_photo_code,pdep
   real(dp)::t2sec,age_sec,qrate,nphot,wsum
-  real(dp)::prate
+  real(dp)::prate,f_abs,ncol_cell
   real(dp),dimension(1:twotondim)::wcic
   real(dp),dimension(1:nvector,1:ndim),save::dd,dg
   integer ,dimension(1:nvector,1:ndim),save::ig,igg,icg
@@ -652,6 +652,10 @@ subroutine feedbk(ind_grid,ind_part,ind_grid_part,ng,np,ilevel)
         ! lm_early up to an age t_early and declines as (age/t_early)**(-beta_early) afterwards. The momentum of
         ! this step goes through the same deposit as the supernova momentum (pstarnew, one cell or the 2x2x2
         ! block), so the push depends on the stellar mass, not on the number of particles or on the time step.
+        ! A deposit cell takes up only the fraction 1-exp(-N_H/ncol_early) of its share, N_H being its hydrogen
+        ! column density (density times cell size): radiation and winds escape from cells with little gas. Without
+        ! this limit a star in an evacuated cell keeps the full push per unit volume, the velocity kick
+        ! pstar/density diverges and the Courant time step collapses.
         if(eta_early>0d0)then
            do j=1,np
               birth_time=tp(ind_part(j))
@@ -666,12 +670,18 @@ subroutine feedbk(ind_grid,ind_part,ind_grid_part,ng,np,ilevel)
               if(age_sec>t_early*Myr2sec)prate=prate*(age_sec/(t_early*Myr2sec))**(-beta_early)
               ! Momentum of the step of this level per unit volume, in code units
               pdep=prate*dtnew(ilevel)*scale_t/(scale_v*scale_d*scale_l**3)/vol_loc(j)
+              ! Hydrogen column density in cm-2 of a deposit cell per unit code density
+              ncol_cell=scale_nH*vol_loc(j)**(1d0/dble(ndim))*scale_l
               if(sn_block_deposit.and.nleaf(j)==twotondim)then
                  do k=1,twotondim
-                    pstarnew(cic_cell(j,k))=pstarnew(cic_cell(j,k))+0.25d0*pdep
+                    f_abs=1d0
+                    if(ncol_early>0d0)f_abs=1d0-exp(-max(uold(cic_cell(j,k),1),0d0)*ncol_cell/ncol_early)
+                    pstarnew(cic_cell(j,k))=pstarnew(cic_cell(j,k))+0.25d0*pdep*f_abs
                  end do
               else
-                 pstarnew(indp(j))=pstarnew(indp(j))+pdep
+                 f_abs=1d0
+                 if(ncol_early>0d0)f_abs=1d0-exp(-max(uold(indp(j),1),0d0)*ncol_cell/ncol_early)
+                 pstarnew(indp(j))=pstarnew(indp(j))+pdep*f_abs
               endif
            end do
         endif

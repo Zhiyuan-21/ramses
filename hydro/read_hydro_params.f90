@@ -39,7 +39,7 @@ subroutine read_hydro_params(nml_ok)
        & ,f_w,f_esn,mass_gmc,kappa_IR,delayed_cooling,momentum_feedback &
        & ,ir_feedback,ir_eff,t_diss,t_sne,mass_star_max,mass_sne_min,t_photo,sn_block_deposit &
        & ,photo_model,q_photo,tq_photo,beta_photo,temp_photo,eps_photo,clump_photo &
-       & ,eta_early,lm_early,t_early,beta_early
+       & ,eta_early,lm_early,t_early,beta_early,ncol_early
 
   ! Cooling / basic chemistry parameters
   namelist/cooling_params/cooling,metal,isothermal,haardt_madau,J21 &
@@ -164,6 +164,10 @@ subroutine read_hydro_params(nml_ok)
      endif
      if(lm_early<0.or.t_early<=0.or.beta_early<0)then
         if(myid==1)write(*,*)'Error: eta_early>0 needs lm_early>=0, t_early>0, beta_early>=0'
+        nml_ok=.false.
+     endif
+     if(ncol_early<0)then
+        if(myid==1)write(*,*)'Error: eta_early>0 needs ncol_early>=0'
         nml_ok=.false.
      endif
   endif

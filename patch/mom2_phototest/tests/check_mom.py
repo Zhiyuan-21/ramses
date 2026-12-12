@@ -3,10 +3,10 @@ sum over cells of (|px|+|py|+|pz|)*volume: with a fixed deposit geometry and bef
 crossing time of a cell) every cell is pushed in one direction only, so this sum is the injected momentum."""
 import numpy as np, json, glob, os, sys, filecmp
 import fastread
-Msun=1.9891e33; Lsun=3.828e33; c=2.9979246e10; Myr=3.15576e13; km=1e5
+Msun=1.9891e33; Lsun=3.828e33; c=2.9979246e10; Myr=3.15576e13; km=1e5; pc=3.0857e18
 here=os.path.dirname(os.path.abspath(__file__))
 def nml(case):
-    o=dict(eta_early=0.0,lm_early=1.5e3,t_early=3.0,beta_early=1.55)
+    o=dict(eta_early=0.0,lm_early=1.5e3,t_early=3.0,beta_early=1.55,ncol_early=1.0e21)
     for l in open(f'{here}/{case}/test.nml'):
         l=l.strip()
         for k in o:
@@ -27,12 +27,14 @@ def series(case):
         # the code evaluates the age at the end of each step
         # and the momentum deposited during one step is applied to the gas during the next one
         exp=sum(rate(o,p['age']+(k+1)*dt)*dt*Myr for k in range(n-1))*p['mstar']*Msun
+        # fraction taken up by a deposit cell of hydrogen column density nH*dx (uniform gas)
+        if o['ncol_early']>0: exp*=-np.expm1(-p['nH']*p['dx']*pc/o['ncol_early'])
         res.append((t,P,exp))
     return np.array(res)
 print('M1-M4: delivered momentum / expected (eta*L/c*m*(t - one step)); in Msun km/s at the last output')
 print('(m1_cell: one-cell deposit, 2/3 expected when the push exceeds the thermal pressure, 1/2 when far below it)')
 ref=None
-for case in ('m1_block','m1_cell','m2_8p','m3_dt25','m3_dt100','m4_age6','m4_eta3','m4_lm'):
+for case in ('m1_block','m1_cell','m2_8p','m3_dt25','m3_dt100','m4_age6','m4_eta3','m4_lm','m8_col05','m8_col3','m8_default','m10_vac_lim'):
     if not os.path.isdir(f'{here}/{case}'): continue
     r=series(case)
     if len(r)==0: print(case,'no output'); continue
@@ -63,3 +65,19 @@ for pmv in (0,1):
         g=f.replace(a,b); n+=1
         if not (os.path.exists(g) and filecmp.cmp(f,g,shallow=False)): bad+=1
     print('m6 photo_model=%d: %d files compared, %d differ'%(pmv,n,bad))
+print('\nM9: ncol_early=0, this branch against commit f16e2a17 (hydro and particle files compared byte by byte)')
+a=f'{here}/m9_new'; b=f'{here}/m9_base'
+if not os.path.isdir(b): print('m9: no baseline run (set BASE2)')
+else:
+    n=0; bad=0
+    for f in sorted(glob.glob(a+'/output_?????/hydro_*.out*')+glob.glob(a+'/output_?????/part_*.out*')):
+        g=f.replace(a,b); n+=1
+        if not (os.path.exists(g) and filecmp.cmp(f,g,shallow=False)): bad+=1
+    print('m9: %d files compared, %d differ'%(n,bad))
+print('\nM10: star in an evacuated region (nH=1e-8), 10 outputs 50 yr apart requested')
+for case in ('m10_vac_lim','m10_vac_nolim'):
+    if not os.path.isdir(f'{here}/{case}'): continue
+    dts=[float(l.split('dt=')[1].split()[0]) for l in open(f'{here}/{case}/run.log',errors='replace') if l.startswith(' Fine step=')]
+    out=sorted(glob.glob(f'{here}/{case}/output_?????'))
+    inf,v=fastread.hydro(out[-1]); vmax=np.abs(np.array(v[1:4])).max()*inf['unit_l']/inf['unit_t']/km
+    print('%-14s outputs written %2d, fine steps %4d, smallest time step %.3e yr, largest velocity component in the last output %.3e km/s'%(case,len(out)-1,len(dts)-1,min(dts)*1e6,vmax))

@@ -197,6 +197,7 @@ module amr_parameters
   real(dp)::lm_early=1.5d3           ! eta_early>0: bolometric light-to-mass ratio in Lsun/Msun of stars younger than t_early (BPASS v2.3 binaries, Z=0.002)
   real(dp)::t_early=3.0d0            ! eta_early>0: age in Myr up to which the light-to-mass ratio is lm_early
   real(dp)::beta_early=1.55d0        ! eta_early>0: the light-to-mass ratio declines as (age/t_early)**(-beta_early) afterwards
+  real(dp)::ncol_early=1.0d21        ! eta_early>0: hydrogen column density in cm-2 of a deposit cell (nH times the cell size) at which it takes up 1-1/e of its share of the early momentum, f=1-exp(-N_H/ncol_early); cells without gas take up none; 0 = every cell takes up all of it
   integer::strict_equilibrium=0      ! Hydro scheme to preserve exactly hydrostatic equilibrium
 
   ! PIC dust parameters

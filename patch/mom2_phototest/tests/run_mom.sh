@@ -1,17 +1,22 @@
 #!/bin/bash
 # Unit tests of the early momentum feedback (eta_early, patch/mom2). NEW = this branch, BASE = the test build of
-# the previous commit (ef37a890), for the regression M6; skipped if unset.
+# commit ef37a890 (before eta_early) for the regression M6, BASE2 = the test build of commit f16e2a17 (before
+# ncol_early) for the regression M9; both skipped if unset.
 module load openmpi
 cd "$(dirname "$0")"
 NEW=$HOME/ramses_pr/bin_phototest/ramses_phototest3d
 BASE=${BASE:-}
+BASE2=${BASE2:-}
 PY="$HOME/venv/yt/bin/python -I gen.py"
-run(){ # case binary nproc
-  (cd $1 && rm -rf output_* && timeout 600 mpirun --oversubscribe -np $3 $2 test.nml > run.log 2>&1; echo "$1 exit $? outputs $(ls -d output_* 2>/dev/null | wc -l)")
+run(){ # case binary nproc [time limit in s]
+  (cd $1 && rm -rf output_* && timeout ${4:-600} mpirun --oversubscribe -np $3 $2 test.nml > run.log 2>&1; echo "$1 exit $? outputs $(ls -d output_* 2>/dev/null | wc -l)")
 }
-# No heating in M1-M4 and M7 (photo_model=1 with q_photo=0; photo_model=0 would switch the legacy heating on)
+# No heating in M1-M4 and M7-M10 (photo_model=1 with q_photo=0; photo_model=0 would switch the legacy heating on),
+# and no column-density limit in M1-M4 and M7 (ncol_early=0: every deposit cell takes up its full share)
 C="layout=single nH=100 photo_model=1"
-H="q_photo=0."
+H0="q_photo=0."
+H="$H0
+ncol_early=0."
 B="sn_block_deposit=.true.
 $H"
 # M1 momentum delivered by one zero-age 7074 Msun star: block deposit, and one cell (exact for one deposit only,
@@ -55,3 +60,31 @@ for np in 1 2; do
   $PY m7_amr_np$np layout=pair lmin=4 lmax=5 nH=100 dtout_yr=100 nout=10 xa=0.0 xb=-0.5 photo_model=1 "extra=eta_early=1.0
 $B" >/dev/null; run m7_amr_np$np $NEW $np
 done
+# M8 column-density limit: a deposit cell takes up 1-exp(-N_H/ncol_early) of its share. N_H = 100 cm-3 x 12 pc =
+# 3.703e19 cm-2 here: N_H/ncol_early = 0.5, 3 and (default ncol_early=1e21) 3.703
+$PY m8_col05 $C "extra=eta_early=1.0
+ncol_early=7.40568d21
+sn_block_deposit=.true.
+$H0" >/dev/null; run m8_col05 $NEW 1
+$PY m8_col3 $C "extra=eta_early=1.0
+ncol_early=1.23428d21
+sn_block_deposit=.true.
+$H0" >/dev/null; run m8_col3 $NEW 1
+$PY m8_default $C "extra=eta_early=1.0
+sn_block_deposit=.true.
+$H0" >/dev/null; run m8_default $NEW 1
+# M9 ncol_early=0 leaves the code unchanged: new binary against the binary of commit f16e2a17
+$PY m9_new layout=random lmin=4 nH=100 nrand=40 nout=10 photo_model=1 "extra=eta_early=1.0
+ncol_early=0.
+sn_block_deposit=.true." >/dev/null; run m9_new $NEW 1
+if [ -n "$BASE2" ]; then $PY m9_base layout=random lmin=4 nH=100 nrand=40 nout=10 photo_model=1 "extra=eta_early=1.0
+sn_block_deposit=.true." >/dev/null; run m9_base $BASE2 1; fi
+# M10 star in an evacuated region (nH = 1e-8 cm-3, as in a supernova cavity): with the limit the momentum taken up
+# is N_H/ncol_early = 3.7e-10 of the nominal one and the run takes one step per output; without it the velocity
+# kick pstar/density is unphysical (gas reaches 2e5 km/s in 500 yr) and the Courant time step drops by a factor 50
+$PY m10_vac_lim $C nH=1e-8 nout=10 "extra=eta_early=1.0
+sn_block_deposit=.true.
+$H0" >/dev/null; run m10_vac_lim $NEW 1
+$PY m10_vac_nolim $C nH=1e-8 nout=10 "extra=eta_early=1.0
+sn_block_deposit=.true.
+$H" >/dev/null; run m10_vac_nolim $NEW 1
